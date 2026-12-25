@@ -150,8 +150,8 @@ TCX = """<?xml version="1.0"?>
 DTD = """<?xml version="1.0" standalone="no"?>
 <!DOCTYPE a [
 <!ELEMENT a (#PCDATA|b)*>
-<!ATTLIST a xmlns:p CDATA #FIXED "urn:p" n NMTOKENS " x   y " c CDATA "&inner;">
 <!ENTITY inner "in&#38;#38;ner">
+<!ATTLIST a xmlns:p CDATA #FIXED "urn:p" n NMTOKENS " x   y " c CDATA "&inner;">
 <!ENTITY outer "<b k='&inner;'>t&inner;</b>">
 <!ENTITY % more "<!ENTITY late 'late&#13;'>">
 %more;
@@ -189,7 +189,8 @@ def mutate(data, rng):
 def cases(args):
     rng = random.Random(args.seed)
     made = [s.encode() for s in (GPX, TCX, DTD)]
-    made += [GPX.encode("utf-16"), DTD.encode("utf-16")]
+    utf16_gpx = GPX.replace('encoding="UTF-8"', 'encoding="UTF-16"')
+    made += [utf16_gpx.encode("utf-16"), DTD.encode("utf-16")]
     suite = []
     for root, _, files in sorted(os.walk(args.suite)):
         for name in sorted(files):
@@ -284,14 +285,10 @@ def known_difference(data, ours, theirs):
                for a, b in zip(ours[0], theirs[0])) and len(ours[0]) == len(theirs[0]):
             return "Expat keeps carriage returns in a system identifier"
     if our_error and not their_error:
-        if "not declared" in our_error:
-            return "Expat drops a reference to an unread entity"
-        if "']]>'" in our_error and b"<!ENTITY" in data:
-            return "']]>' in an entity's replacement text"
-        if "a colon is not allowed" in our_error or "not a qualified name" in our_error:
-            return "Expat allows colons where Namespaces does not"
-        if "reserved namespace" in our_error or "prefix xml" in our_error:
-            return "Expat does not check every reserved namespace"
+        # After a parameter entity, an undeclared entity is only a validity
+        # error, which Expat passes over as it does an unread one.
+        if "was not read" in our_error or "not declared" in our_error and b"%" in data:
+            return "Expat drops a reference it has no declaration for"
     return None
 
 
@@ -329,7 +326,12 @@ def main():
                 _, offset, error = lines.pop().split("\t")
             ours = lines, error
             theirs = expat_events(data)
-            if error and theirs[1]:
+            # A refused document of our own making compares nothing after the
+            # refusal, here or in its mutations.
+            if kind == "made" and (error or theirs[1]):
+                counts[kind, "REFUSED"] += 1
+                unexplained.append((label, data, ours, theirs))
+            elif error and theirs[1]:
                 counts[kind, "both refuse"] += 1
                 offsets[int(offset) - theirs[1][1]] += 1
             elif not error and not theirs[1] and lines == theirs[0]:
