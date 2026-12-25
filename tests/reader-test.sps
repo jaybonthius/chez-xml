@@ -258,8 +258,9 @@
                  (read-xml (bytes (dtd "<!ATTLIST b k CDATA 'v'>" "<a xmlns='u'><b/><b/></a>"))))]
          [b (car (xml-element-children root))]
          [default (car (xml-tag-attributes b))])
+    ;; string-set! raises on these only where Chez keeps its safety checks.
     (for-each
-      (lambda (s) (check-raises assertion-violation? (string-set! s 0 #\x)))
+      (lambda (s) (check (immutable-string? s)))
       (list (xml-tag-name b) (xml-tag-namespace b) (xml-attribute-name default)
         (xml-attribute-value default)))))
 
