@@ -20,8 +20,6 @@
     (string->immutable-string "http://www.w3.org/XML/1998/namespace"))
   (define xmlns-namespace "http://www.w3.org/2000/xmlns/")
 
-  ;; Framing
-  ;;
   ;; A port gives the document in pieces, and the grammar reads a construct
   ;; from one buffer, so each construct is read in whole before it is parsed.
   ;; Only the delimiter that ends it is looked for here; a malformed one
@@ -75,7 +73,6 @@
         [(and (not subset?) (here? k ">"))]
         [else (loop (fx+ k 1) #f subset?)])))
 
-  ;; At '<'.
   (define (frame-markup! r)
     (when (can-more? r)
       (ensure! r 9)
@@ -85,8 +82,6 @@
         [(looking-at? r "<!DOCTYPE") (frame-doctype! r)]
         [(looking-at? r "<?") (find-literal! r 2 "?>")]
         [else (frame-tag! r)])))
-
-  ;; The XML declaration
 
   (define (read-equals! r)
     (skip-space! r)
@@ -186,8 +181,6 @@
         (check-undeclared-encoding r))
     (reader-phase-set! r 'prolog))
 
-  ;; Tags
-
   (define-record-type open-element
     (sealed #t)
     (fields name tag env))
@@ -212,7 +205,6 @@
                   (duplicate (car l))
                   (loop (cdr l))))))))
 
-  ;; The attributes as written: a list of pairs of name and value.
   (define (read-attributes! r)
     (define (undeclared name)
       (fail r "a reference to an entity that is not declared in the DTD" (name-string name)))
@@ -234,8 +226,7 @@
              (let ([value (read-att-value! r undeclared)])
                (loop (cons (cons name value) attributes))))]))))
 
-  ;; Namespaces in XML 1.0 section 3: the namespace that declaring value for
-  ;; prefix, #f for the default, binds; #f when it undeclares the default.
+  ;; The constraints of Namespaces in XML 1.0 section 3 on a declaration.
   (define (declaration r prefix value)
     (cond
       [(equal? prefix "xmlns") (fail r "the prefix xmlns cannot be declared")]
@@ -252,8 +243,8 @@
     (or (map-ref env prefix)
         (fail r "undeclared namespace prefix" prefix)))
 
-  ;; The pair of uri and its number. Equal namespace names share one pair, so
-  ;; that telling them apart never reads them again, however long they are.
+  ;; Equal namespace names share one numbered pair, so that telling two apart
+  ;; never reads them again, however long they are.
   (define (namespace r uri)
     (or (map-ref (reader-namespaces r) uri)
         (let ([entry (cons (string->immutable-string uri) (reader-namespace-count r))])
@@ -261,8 +252,6 @@
           (reader-namespaces-set! r (map-set (reader-namespaces r) uri entry))
           entry)))
 
-  ;; The attributes with a prefix, as pairs of record and namespace number,
-  ;; hold no two of the same expanded name.
   (define (check-expanded-names r prefixed)
     (define (name a) (xml-attribute-name (car a)))
     (check-unique r prefixed
@@ -273,9 +262,8 @@
       "two attributes have the same namespace and name"
       name))
 
-  ;; Splits the attributes into namespace declarations and the rest, and
-  ;; resolves names in the scope the declarations make. Returns the tag and
-  ;; that scope, a map from prefix, "" for the default, to namespace.
+  ;; The scope maps a prefix, "" for the default, to a namespace's pair. All of
+  ;; a tag's declarations are in it before any of its names is resolved.
   (define (resolve r element attributes)
     (let split ([rest attributes] [declarations '()] [others '()] [env (reader-env r)])
       (if (pair? rest)
@@ -320,9 +308,14 @@
                         (if entry (cons (cons attribute (cdr entry)) prefixed) prefixed))))))))))
 
   (define (read-start-tag! r)
-    (reader-pos-set! r (fx+ (reader-pos r) 1))
+    (define start (reader-pos r))
+    (reader-pos-set! r (fx+ start 1))
     (let ([name (read-name! r)])
-      (let-values ([(written empty?) (read-attributes! r)])
+      (let*-values ([(written empty?) (read-attributes! r)]
+                    [(after) (reader-pos r)])
+        ;; What is wrong with the tag as a whole is reported at its start.
+        (when (null? (reader-frames r))
+          (reader-pos-set! r start))
         (check-unique r written
           (lambda (a b) (string=? (name-string (car a)) (name-string (car b))))
           (lambda (a b) (string<? (name-string (car a)) (name-string (car b))))
@@ -331,6 +324,8 @@
         (reader-elements-set! r (fx+ (reader-elements r) 1))
         (let-values ([(tag env)
                       (resolve r name (apply-declarations r (name-string name) written))])
+          (when (null? (reader-frames r))
+            (reader-pos-set! r after))
           (reader-stack-set! r (cons (make-open-element name tag (reader-env r)) (reader-stack r)))
           (reader-env-set! r env)
           (reader-depth-set! r (fx+ (reader-depth r) 1))
@@ -364,8 +359,6 @@
             (name-string open))))
       (end-element! r)))
 
-  ;; Events
-
   (define (read-comment-event! r)
     (values 'comment (make-xml-comment (read-comment! r))))
 
@@ -373,7 +366,6 @@
     (let-values ([(target data) (read-pi! r)])
       (values 'processing-instruction (make-xml-processing-instruction target data))))
 
-  ;; Before and after the root element.
   (define (read-outside! r)
     (skip-space! r)
     (cond
@@ -425,9 +417,8 @@
       (let ([i (find-literal! r 0 "<")])
         (reader-framed-set! r (or i (reader-end r))))))
 
-  ;; The bytes from pos up to the next '<' or '&', which are part of a text.
-  ;; Returns the text when this is all of it, else adds them to the
-  ;; accumulator and returns #f.
+  ;; A text that is one run of the input is made from it directly; any other
+  ;; is gathered, and #f returned.
   (define (read-run! r)
     (let ([buf (reader-buf r)] [start (reader-pos r)] [end (reader-end r)])
       (let loop ([i start])
@@ -454,8 +445,8 @@
       (acc-slice! r (fx+ (reader-pos r) 9) end)
       (reader-pos-set! r (fx+ end 3))))
 
-  ;; Inside the root element. Text, references and CDATA sections that
-  ;; follow each other are one text event.
+  ;; Text, references and CDATA sections that follow each other are one text
+  ;; event, so that a caller never holds part of a value.
   (define (read-inside! r)
     (cond
       [(fx= (reader-pos r) (reader-end r))
@@ -508,8 +499,6 @@
          [(start) (read-start! r) (read-outside! r)]
          [else (values 'end-document #!eof)])]))
 
-  ;; The public interface
-
   (define (open-reader who input)
     (unless (or (bytevector? input)
                 (and (port? input) (input-port? input) (binary-port? input)))
@@ -548,7 +537,6 @@
       (leave! r)
       (values event value)))
 
-  ;; The element of tag, whose start has just been read, with its content.
   (define (build-element r tag)
     (let loop ([children '()])
       (let-values ([(event value) (next! r)])

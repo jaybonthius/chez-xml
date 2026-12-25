@@ -39,10 +39,8 @@
         [(fx< b #xF0) (fxior (fxsll (fxand b #x0f) 12) (fxsll (tail 1) 6) (tail 2))]
         [else (fxior (fxsll (fxand b #x07) 18) (fxsll (tail 1) 12) (fxsll (tail 2) 6) (tail 3))])))
 
-  ;; Checks that the bytes from start to end are UTF-8 for characters XML
-  ;; allows. Returns where the check stopped and why: #f at end,
-  ;; incomplete before a sequence that end cuts short, invalid or
-  ;; disallowed at the first bad sequence.
+  ;; The status tells a sequence that end cuts short, which more input may
+  ;; complete, from a bad one.
   (define (scan-utf8 buf start end)
     (let loop ([i start])
       (cond
@@ -79,8 +77,6 @@
                     [(fx= (fxand (bytevector-u8-ref buf (fx+ i k)) #xC0) #x80) (tail (fx+ k 1))]
                     [else (values i 'invalid)])))]))])))
 
-  ;; The string of the accepted bytes from s to e. With normalize?, a
-  ;; carriage return, alone or before a line feed, becomes a line feed.
   (define (utf8-slice->string buf s e normalize?)
     (let count ([i s] [n 0] [plain? #t])
       (if (fx< i e)
@@ -123,7 +119,6 @@
         (bytevector-u8-set! table c
           (cond [(name-start-code? c) 2] [(name-code? c) 1] [else 0])))))
 
-  ;; Where the name that starts at i ends; i when none starts there.
   (define (name-end buf i end)
     (let loop ([j i])
       (if (fx< j end)

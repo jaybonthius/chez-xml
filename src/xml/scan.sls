@@ -1,5 +1,4 @@
 #!chezscheme
-;; The reader's state and the grammar that content and the DTD share.
 (library (xml scan)
   (export
     make-reader reader? reader-source reader-who reader-who-set! reader-buf reader-pos reader-pos-set!
@@ -34,12 +33,10 @@
   (define-record-type entity
     (sealed #t)
     (fields name
-      ;; The replacement text as UTF-8, or #f for an external entity.
+      ;; #f for an external entity.
       value
       unparsed? external? in-pe? (mutable open?)))
 
-  ;; The buffer, position and end that an entity's replacement text covers
-  ;; for, and the element depth the reference was made at.
   (define-record-type frame
     (sealed #t)
     (fields buf pos end entity depth))
@@ -64,15 +61,12 @@
       (mutable acc)
       (mutable acc-length)
       (mutable expanded)
-      ;; Declarations from the DTD.
       (mutable entities)
       (mutable attlists)
       (mutable standalone?)
-      ;; Where the outermost entity reference being read starts.
+      ;; In the document, so that an error inside an entity has a place.
       (mutable referenced-at)
-      ;; Parsing state.
       (mutable env)
-      ;; Every namespace name declared so far, each held once.
       (mutable namespaces)
       (mutable namespace-count)
       (mutable stack)
@@ -82,7 +76,6 @@
       (mutable root?)
       (mutable doctype?)
       (mutable elements)
-      ;; The tag of the start event just returned, or #f.
       (mutable last)
       (mutable busy?)
       (mutable failure))
@@ -93,8 +86,6 @@
             (make-vector name-slots '()) (make-string 256) 0 0 #f #f #f 0
             env namespaces 1 '() 0 'start #f #f #f 0 #f #f #f)))))
 
-  ;; The position in the document's own buffer; inside an entity, of the
-  ;; reference that led there.
   (define (document-position r)
     (if (null? (reader-frames r))
         (reader-pos r)
@@ -109,7 +100,6 @@
       (reader-failure-set! r c)
       (raise c)))
 
-  ;; fail with the position moved to i first.
   (define (at r i message . irritants)
     (when (null? (reader-frames r))
       (reader-pos-set! r i))
@@ -118,8 +108,8 @@
   (define (can-more? r)
     (and (null? (reader-frames r)) (not (source-eof? (reader-source r)))))
 
-  ;; Reads more of the document, which moves what is from pos on to the front
-  ;; of the buffer. Returns how far it moved.
+  ;; What is from pos on moves to the front of the buffer: a position held
+  ;; across this is stale.
   (define (more! r)
     (let ([source (reader-source r)]
           [moved (reader-pos r)])
@@ -130,7 +120,6 @@
       (reader-framed-set! r (fxmax 0 (fx- (reader-framed r) moved)))
       moved))
 
-  ;; Makes at least n bytes from pos available, unless the input ends first.
   (define (ensure! r n)
     (let loop ()
       (when (and (fx< (fx- (reader-end r) (reader-pos r)) n) (can-more? r))
@@ -151,7 +140,6 @@
       [(source-problem (reader-source r)) => (lambda (problem) (fail r problem))]
       [else (fail r "the document ends inside markup")]))
 
-  ;; The byte at pos; end of input inside a construct is an error.
   (define (peek r)
     (let ([pos (reader-pos r)])
       (if (fx< pos (reader-end r))
@@ -161,7 +149,6 @@
   (define (advance! r n)
     (reader-pos-set! r (fx+ (reader-pos r) n)))
 
-  ;; Whether the bytes from pos are the ASCII string s.
   (define (looking-at? r s)
     (let ([buf (reader-buf r)] [pos (reader-pos r)] [n (string-length s)])
       (and (fx<= (fx+ pos n) (reader-end r))
@@ -170,8 +157,9 @@
                  (and (fx= (bytevector-u8-ref buf (fx+ pos i)) (char->integer (string-ref s i)))
                       (loop (fx+ i 1))))))))
 
-  ;; Whether the buffer ends part way through s. A buffer that only ends near
-  ;; a mismatch may hold less of the document than another reading of it.
+  ;; Only a buffer that ends part way through s is too short: one that ends
+  ;; after a mismatch may hold less of the document than another reading of
+  ;; it, and both must report the mismatch.
   (define (cut-short? r s)
     (let ([buf (reader-buf r)] [pos (reader-pos r)] [end (reader-end r)])
       (let loop ([i 0])
@@ -202,8 +190,6 @@
       (peek r)
       (fail r "white space is required here")))
 
-  ;; Where the ASCII string s next occurs at or after pos + from, reading more
-  ;; of the document until it does or the input ends; #f when it does not.
   (define (find-literal! r from s)
     (let ([n (string-length s)]
           [first (char->integer (string-ref s 0))])
@@ -225,8 +211,6 @@
                i]
               [else (loop (fx+ i 1))]))))))
 
-  ;; Entities
-
   (define (charge! r n)
     (let ([total (+ (reader-expanded r) n)])
       (reader-expanded-set! r total)
@@ -235,8 +219,6 @@
                              (* 10 (source-consumed (reader-source r) (document-position r))))))
         (fail r "entity expansion or attribute defaults add too much text"))))
 
-  ;; Reads the replacement text of e, whose reference starts at reference,
-  ;; until pop-entity!.
   (define (push-entity! r e reference)
     (when (entity-open? e)
       (fail r "an entity refers to itself" (entity-name e)))
@@ -262,8 +244,6 @@
       (reader-buf-set! r (frame-buf f))
       (reader-pos-set! r (frame-pos f))
       (reader-end-set! r (frame-end f))))
-
-  ;; Names
 
   (define (same-bytes? bytes buf s e)
     (and (fx= (bytevector-length bytes) (fx- e s))
@@ -340,15 +320,13 @@
       (reader-pos-set! r e)
       (intern-name r buf s e)))
 
-  ;; A name of an entity, a notation or a processing instruction target,
-  ;; which Namespaces in XML keeps free of colons.
+  ;; Namespaces in XML keeps colons out of the names of entities, notations
+  ;; and processing instruction targets.
   (define (read-ncname! r)
     (let ([name (read-name! r)])
       (unless (eq? (name-local name) (name-string name))
         (fail r "a colon is not allowed in this name" (name-string name)))
       name))
-
-  ;; References
 
   (define (digit b base)
     (cond
@@ -358,8 +336,8 @@
       [(fx<= #x41 b #x46) (fx- b 55)]
       [else #f]))
 
-  ;; At '&'. Returns the character of a character reference or of one of the
-  ;; five predefined entities, or the name of any other entity.
+  ;; The five predefined entities give their characters whatever the DTD
+  ;; declares.
   (define (read-reference! r)
     (let ([start (reader-pos r)])
       (advance! r 1)
@@ -397,8 +375,6 @@
               [("quot") #\"]
               [else name])))))
 
-  ;; The accumulator, for text that is not one slice of the input.
-
   (define (acc-reset! r) (reader-acc-length-set! r 0))
 
   (define (acc-length r) (reader-acc-length r))
@@ -416,8 +392,8 @@
     (string-set! (reader-acc r) (reader-acc-length r) c)
     (reader-acc-length-set! r (fx+ (reader-acc-length r) 1)))
 
-  ;; Appends the characters of the buffer from s to e; line ends are
-  ;; normalized in the document's own bytes, not in replacement text.
+  ;; Line ends are normalized in the document's own bytes only: a carriage
+  ;; return in replacement text came from a character reference.
   (define (acc-slice! r s e)
     (let ([buf (reader-buf r)]
           [normalize? (null? (reader-frames r))])
@@ -444,17 +420,13 @@
       (reader-acc-length-set! r 0)
       s))
 
-  ;; Attribute values, comments, processing instructions and literals
-
-  ;; The declaration of a general entity, or #f. A standalone document may
-  ;; not rely on one from a parameter entity.
+  ;; A standalone document may not rely on a declaration from a parameter
+  ;; entity.
   (define (find-entity r name)
     (let ([e (map-ref (reader-entities r) (name-string name))])
       (and e (not (and (reader-standalone? r) (entity-in-pe? e))) e)))
 
-  ;; At the opening quote of an attribute value; the value normalized as
-  ;; XML 1.0 section 3.3.3 says for type CDATA. undeclared is called with the
-  ;; name of an entity no declaration is known for.
+  ;; Normalizes as XML 1.0 section 3.3.3 says for type CDATA.
   (define (read-att-value! r undeclared)
     (let ([quote (peek r)])
       (unless (or (fx= quote (char->integer #\")) (fx= quote (char->integer #\')))
@@ -516,8 +488,6 @@
                   (advance! r width)
                   (loop))]))]))))
 
-  ;; A quoted literal with no references: a system or public identifier or a
-  ;; value in the XML declaration.
   (define (read-quoted! r)
     (let ([quote (peek r)])
       (unless (or (fx= quote (char->integer #\")) (fx= quote (char->integer #\')))
@@ -532,7 +502,6 @@
              (utf8-slice->string buf start i (null? (reader-frames r)))]
             [else (loop (fx+ i 1))])))))
 
-  ;; At "<!--".
   (define (read-comment! r)
     (advance! r 4)
     (let ([buf (reader-buf r)] [start (reader-pos r)] [end (reader-end r)])
@@ -547,7 +516,6 @@
            (utf8-slice->string buf start i (null? (reader-frames r)))]
           [else (loop (fx+ i 1))]))))
 
-  ;; At "<?". Returns the target and the data.
   (define (read-pi! r)
     (let ([start (reader-pos r)])
       (advance! r 2)

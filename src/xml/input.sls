@@ -17,16 +17,14 @@
       encoding
       bom?
       (mutable buf source-buffer source-buffer-set!)
-      ;; Bytes in buf; those from end to filled are a sequence not yet whole.
+      ;; The bytes from end to filled are a sequence not yet whole.
       (mutable filled)
       (mutable end)
       (mutable eof?)
       (mutable problem)
-      ;; Bytes of buf dropped from its front, and the UTF-16 code units they
-      ;; came from.
+      ;; Of what was dropped from the front of buf, for offsets.
       (mutable discarded)
       (mutable units)
-      ;; UTF-16 input not yet transcoded.
       raw
       (mutable raw-filled)))
 
@@ -42,7 +40,6 @@
         (source-problem-set! s (disallowed status))
         (source-eof?-set! s #t))))
 
-  ;; Appends the UTF-8 of the whole characters in raw to buf.
   (define (transcode! s)
     (let ([raw (source-raw s)]
           [buf (source-buffer s)]
@@ -99,26 +96,22 @@
           (bytevector-copy! buf 0 new 0 used)
           new)))
 
-  ;; The bytes of buf that start with a whole UTF-16 code unit before i.
   (define (utf16-units buf i)
     (do ([k 0 (fx+ k 1)]
          [n 0 (let ([b (bytevector-u8-ref buf k)])
                 (cond [(fx= (fxand b #xC0) #x80) n] [(fx>= b #xF0) (fx+ n 2)] [else (fx+ n 1)]))])
         ((fx= k i) n)))
 
-  ;; The byte offset in the input of position i of the buffer.
   (define (source-offset s i)
     (if (eq? (source-encoding s) 'utf-8)
         (fx+ (source-discarded s) i)
         (fx+ (if (source-bom? s) 2 0)
              (fx* 2 (fx+ (source-units s) (utf16-units (source-buffer s) i))))))
 
-  ;; As source-offset for UTF-8 input; for UTF-16, roughly, without a scan.
+  ;; A source-offset without its scan of the buffer, rough for UTF-16.
   (define (source-consumed s i)
     (fx+ (source-discarded s) i))
 
-  ;; Reads once from the port, first dropping the bytes before keep, which
-  ;; moves what remains to the front of the buffer.
   (define (source-more! s keep)
     (when (fx> keep 0)
       (unless (eq? (source-encoding s) 'utf-8)
@@ -159,9 +152,7 @@
                      (fx+ (source-filled s) (fx* 2 (source-raw-filled s)))))
                  (transcode! s)]))))))
 
-  ;; The encoding and the length of the byte order mark, from the first four
-  ;; bytes (XML 1.0 appendix F). Encodings other than UTF-8 and UTF-16 that
-  ;; can be told this way give a string that says so.
+  ;; By the first four bytes, as XML 1.0 appendix F tells.
   (define (detect buf n)
     (define (starts? . bytes)
       (let loop ([bytes bytes] [i 0])
@@ -190,8 +181,6 @@
                 (values filled #t)
                 (loop (fx+ filled n)))))))
 
-  ;; input is a bytevector or a binary input port. Returns the source and the
-  ;; position of the first character, or #f and why the input is refused.
   (define (open-source input)
     (define (utf-8 port buf filled eof? start)
       (let ([s (make-source port 'utf-8 (fx> start 0) buf filled start eof? #f 0 0 #f 0)])

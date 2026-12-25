@@ -9,8 +9,8 @@
   (define-record-type attribute-definition
     (sealed #t)
     (fields name cdata?
-      ;; The default as a string, #f for none, or unusable when it needs an
-      ;; entity that was not read.
+      ;; A string, #f for none, or unusable when it needs an entity that was
+      ;; not read.
       default
       ;; The number of the last element that specified the attribute.
       (mutable seen)))
@@ -47,8 +47,6 @@
              (put-char port (string-ref value i))
              (loop (fx+ i 1) #f #t)])))))
 
-  ;; The attributes of one start tag, pairs of name and value in order, with
-  ;; the types of the element's attribute list applied and its defaults added.
   (define (apply-declarations r element attributes)
     (let ([list (map-ref (reader-attlists r) element)])
       (if (not list)
@@ -99,8 +97,7 @@
                    (put-char port c)
                    (loop (fx+ i 1) #f #t)])))))))
 
-  ;; Returns the public and system identifiers. A notation may give a public
-  ;; identifier alone.
+  ;; A notation may give a public identifier alone.
   (define (read-external-id! r notation?)
     (cond
       [(looking-at? r "SYSTEM")
@@ -127,7 +124,6 @@
           (begin (skip-space! r) (read-group!))
           (read-qname! r))
       (read-repetition!))
-    ;; After '(' and any white space.
     (define (read-group!)
       (read-particle!)
       (let loop ([separator #f])
@@ -173,7 +169,6 @@
     (skip-space! r)
     (expect! r ">"))
 
-  ;; A name token of an enumerated attribute type.
   (define (read-name-token! r)
     (let loop ([any? #f])
       (let* ([b (peek r)]
@@ -192,7 +187,6 @@
           (loop)
           (expect! r ")"))))
 
-  ;; Returns whether the type is CDATA.
   (define (read-attribute-type! r)
     (if (byte? r #\()
         (begin (read-enumeration! r read-name-token!) #f)
@@ -257,8 +251,8 @@
                               (cons d (attribute-list-defaults-reversed list)))))))))))
             (loop))))))
 
-  ;; The literal of an internal entity: character references are replaced,
-  ;; entity references stay as they are (section 4.5).
+  ;; Section 4.5: in a declared value character references are replaced, and
+  ;; entity references stay as they are until the entity is used.
   (define (read-entity-value! r)
     (let ([quote (peek r)])
       (reader-pos-set! r (fx+ (reader-pos r) 1))
@@ -285,7 +279,6 @@
                      (acc-slice! r start (reader-pos r))))
                (loop))]
             [else
-             ;; Up to the next character that needs a look.
              (let ([buf (reader-buf r)] [start (reader-pos r)] [end (reader-end r)])
                (let run ([i start])
                  (if (and (fx< i end)
@@ -348,7 +341,6 @@
     (skip-space! r)
     (expect! r ">"))
 
-  ;; The body of an IGNORE section, in which only nested sections count.
   (define (skip-ignored! r)
     (let loop ([depth 1])
       (unless (fx= depth 0)
@@ -360,12 +352,12 @@
            (reader-pos-set! r (fx+ (reader-pos r) 1))
            (loop depth)]))))
 
-  ;; Returns the processing instructions in the subset, which the application
-  ;; is to be given.
+  ;; XML 1.0 section 2.6 has processing instructions passed to the
+  ;; application, those of the DTD too.
   (define (read-internal-subset! r external-subset?)
     (let loop ([parameters #f]
-               ;; Conditional sections open in this frame, then in the frames
-               ;; around it.
+               ;; A conditional section cannot end in another entity than it
+               ;; started in, so each entity counts its own.
                [open '(0)]
                [referenced? #f]
                ;; Declarations after a parameter entity that was not read are
@@ -438,7 +430,6 @@
          (peek r)
          (fail r "expected a declaration")])))
 
-  ;; At "<!DOCTYPE".
   (define (read-doctype! r)
     (expect! r "<!DOCTYPE")
     (require-space! r)
