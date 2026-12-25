@@ -318,3 +318,19 @@
       (string-append "<a>" (repeat 100000 "<b k=''/>x") "</a>")
       (string-append (repeat 100000 "<a>") (repeat 100000 "</a>"))
       (string-append "<a>" (repeat 1000000 "x") "</a>"))))
+
+(define (long-uris n)
+  (string-append "<a xmlns:p='" (repeat n "u") "1' xmlns:q='" (repeat n "u") "2'>"
+    (repeat (quotient n 8) "<b p:k='' q:k=''/>") "</a>"))
+
+(define (entity-chain n)
+  (string-append "<!DOCTYPE a ["
+    (numbered n (lambda (k) (format "<!ENTITY e~a '&e~a;'>" k (+ k 1))))
+    (format "<!ENTITY e~a ''>" n) "]><a><!--" (repeat (* 100 n) "x") "-->" (repeat 50 "&e0;")
+    "</a>"))
+
+(test "a name resolved many times costs no more for a long namespace name"
+  (check-linear "long namespace names" long-uris 20000))
+
+(test "a deep chain of entities used past the allowance"
+  (check-linear "entity chain" entity-chain 2000))

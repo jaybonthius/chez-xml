@@ -5,7 +5,8 @@
     make-reader reader? reader-source reader-who reader-who-set! reader-buf reader-pos reader-pos-set!
     reader-end reader-end-set! reader-framed reader-framed-set! reader-frames
     reader-attlists reader-attlists-set!
-    reader-env reader-env-set! reader-stack reader-stack-set! reader-depth reader-depth-set!
+    reader-env reader-env-set! reader-namespaces reader-namespaces-set! reader-namespace-count
+    reader-namespace-count-set! reader-stack reader-stack-set! reader-depth reader-depth-set!
     reader-phase reader-phase-set! reader-pending reader-pending-set!
     reader-root? reader-root?-set! reader-doctype? reader-doctype?-set!
     reader-elements reader-elements-set!
@@ -38,10 +39,10 @@
       unparsed? external? in-pe? (mutable open?)))
 
   ;; The buffer, position and end that an entity's replacement text covers
-  ;; for, where the reference started, and the element depth it was made at.
+  ;; for, and the element depth the reference was made at.
   (define-record-type frame
     (sealed #t)
-    (fields buf pos end reference entity depth))
+    (fields buf pos end entity depth))
 
   (define name-slots 1024)
   (define name-chain 4)
@@ -67,8 +68,13 @@
       (mutable entities)
       (mutable attlists)
       (mutable standalone?)
+      ;; Where the outermost entity reference being read starts.
+      (mutable referenced-at)
       ;; Parsing state.
       (mutable env)
+      ;; Every namespace name declared so far, each held once.
+      (mutable namespaces)
+      (mutable namespace-count)
       (mutable stack)
       (mutable depth)
       (mutable phase)
@@ -82,21 +88,17 @@
       (mutable failure))
     (protocol
       (lambda (new)
-        (lambda (who source start env)
+        (lambda (who source start env namespaces)
           (new source who (source-buffer source) start (source-end source) 0 '()
-            (make-vector name-slots '()) (make-string 256) 0 0 #f #f #f
-            env '() 0 'start #f #f #f 0 #f #f #f)))))
+            (make-vector name-slots '()) (make-string 256) 0 0 #f #f #f 0
+            env namespaces 1 '() 0 'start #f #f #f 0 #f #f #f)))))
 
   ;; The position in the document's own buffer; inside an entity, of the
   ;; reference that led there.
   (define (document-position r)
-    (let ([frames (reader-frames r)])
-      (if (null? frames)
-          (reader-pos r)
-          (let outermost ([frames frames])
-            (if (null? (cdr frames))
-                (frame-reference (car frames))
-                (outermost (cdr frames)))))))
+    (if (null? (reader-frames r))
+        (reader-pos r)
+        (reader-referenced-at r)))
 
   (define (fail r message . irritants)
     (let ([c (condition
@@ -241,8 +243,10 @@
     (let ([value (entity-value e)])
       (charge! r (fx+ (bytevector-length value) 16))
       (entity-open?-set! e #t)
+      (when (null? (reader-frames r))
+        (reader-referenced-at-set! r reference))
       (reader-frames-set! r
-        (cons (make-frame (reader-buf r) (reader-pos r) (reader-end r) reference e (reader-depth r))
+        (cons (make-frame (reader-buf r) (reader-pos r) (reader-end r) e (reader-depth r))
           (reader-frames r)))
       (reader-buf-set! r value)
       (reader-pos-set! r 0)

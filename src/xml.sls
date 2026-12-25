@@ -234,8 +234,8 @@
              (let ([value (read-att-value! r undeclared)])
                (loop (cons (cons name value) attributes))))]))))
 
-  ;; Namespaces in XML 1.0 section 3: the namespace declaration that prefix
-  ;; (#f for the default namespace) and value make.
+  ;; Namespaces in XML 1.0 section 3: the namespace that declaring value for
+  ;; prefix, #f for the default, binds; #f when it undeclares the default.
   (define (declaration r prefix value)
     (cond
       [(equal? prefix "xmlns") (fail r "the prefix xmlns cannot be declared")]
@@ -246,15 +246,36 @@
        (fail r "a reserved namespace cannot be bound" value)]
       [(and prefix (string=? value ""))
        (fail r "a prefix cannot be undeclared" prefix)])
-    (cons prefix (and (not (string=? value "")) (string->immutable-string value))))
+    (and (not (string=? value "")) value))
 
   (define (namespace-of r env prefix)
     (or (map-ref env prefix)
         (fail r "undeclared namespace prefix" prefix)))
 
+  ;; The pair of uri and its number. Equal namespace names share one pair, so
+  ;; that telling them apart never reads them again, however long they are.
+  (define (namespace r uri)
+    (or (map-ref (reader-namespaces r) uri)
+        (let ([entry (cons (string->immutable-string uri) (reader-namespace-count r))])
+          (reader-namespace-count-set! r (fx+ (reader-namespace-count r) 1))
+          (reader-namespaces-set! r (map-set (reader-namespaces r) uri entry))
+          entry)))
+
+  ;; The attributes with a prefix, as pairs of record and namespace number,
+  ;; hold no two of the same expanded name.
+  (define (check-expanded-names r prefixed)
+    (define (name a) (xml-attribute-name (car a)))
+    (check-unique r prefixed
+      (lambda (a b) (and (fx= (cdr a) (cdr b)) (string=? (name a) (name b))))
+      (lambda (a b)
+        (or (fx< (cdr a) (cdr b))
+            (and (fx= (cdr a) (cdr b)) (string<? (name a) (name b)))))
+      "two attributes have the same namespace and name"
+      name))
+
   ;; Splits the attributes into namespace declarations and the rest, and
   ;; resolves names in the scope the declarations make. Returns the tag and
-  ;; that scope.
+  ;; that scope, a map from prefix, "" for the default, to namespace.
   (define (resolve r element attributes)
     (let split ([rest attributes] [declarations '()] [others '()] [env (reader-env r)])
       (if (pair? rest)
@@ -266,10 +287,13 @@
               (fail r "not a qualified name" (name-string name)))
             (cond
               [(if prefix (string=? prefix "xmlns") (string=? local "xmlns"))
-               (let* ([d (declaration r (and prefix local) value)]
-                      [uri (or (cdr d) "")])
-                 (split (cdr rest) (cons d declarations) others
-                   (map-set env (or (car d) "") uri)))]
+               (let* ([declared (and prefix local)]
+                      [uri (declaration r declared value)]
+                      [entry (and uri (namespace r uri))])
+                 (split (cdr rest)
+                   (cons (cons declared (and entry (car entry))) declarations)
+                   others
+                   (map-set env (or declared "") entry)))]
               [else (split (cdr rest) declarations (cons (car rest) others) env)]))
           (let ([prefix (name-prefix element)]
                 [local (name-local element)])
@@ -277,39 +301,23 @@
               (fail r "not a qualified name" (name-string element)))
             (when (equal? prefix "xmlns")
               (fail r "an element cannot have the prefix xmlns"))
-            (let* ([namespace
-                    (if prefix
-                        (namespace-of r env prefix)
-                        (let ([uri (map-ref env "")])
-                          (and uri (fx> (string-length uri) 0) uri)))]
-                   [resolved
-                    (let build ([others others] [out '()] [prefixed '()])
-                      (if (null? others)
-                          (begin
-                            (check-unique r prefixed
-                              (lambda (a b)
-                                (and (string=? (xml-attribute-name a) (xml-attribute-name b))
-                                     (string=? (xml-attribute-namespace a)
-                                       (xml-attribute-namespace b))))
-                              (lambda (a b)
-                                (or (string<? (xml-attribute-name a) (xml-attribute-name b))
-                                    (and (string=? (xml-attribute-name a) (xml-attribute-name b))
-                                         (string<? (xml-attribute-namespace a)
-                                           (xml-attribute-namespace b)))))
-                              "two attributes have the same namespace and name"
-                              xml-attribute-name)
-                            out)
-                          (let* ([name (car (car others))]
-                                 [prefix (name-prefix name)]
-                                 [attribute
-                                  (make-xml-attribute
-                                    (and prefix (namespace-of r env prefix))
-                                    (name-local name) prefix (cdr (car others)))])
-                            (build (cdr others) (cons attribute out)
-                              (if prefix (cons attribute prefixed) prefixed)))))])
-              (values
-                (make-xml-tag namespace local prefix resolved (reverse! declarations))
-                env))))))
+            (let ([entry (if prefix (namespace-of r env prefix) (map-ref env ""))])
+              (let build ([others others] [out '()] [prefixed '()])
+                (if (null? others)
+                    (begin
+                      (check-expanded-names r prefixed)
+                      (values
+                        (make-xml-tag (and entry (car entry)) local prefix out
+                          (reverse! declarations))
+                        env))
+                    (let* ([name (car (car others))]
+                           [prefix (name-prefix name)]
+                           [entry (and prefix (namespace-of r env prefix))]
+                           [attribute
+                            (make-xml-attribute (and entry (car entry)) (name-local name) prefix
+                              (cdr (car others)))])
+                      (build (cdr others) (cons attribute out)
+                        (if entry (cons (cons attribute (cdr entry)) prefixed) prefixed))))))))))
 
   (define (read-start-tag! r)
     (reader-pos-set! r (fx+ (reader-pos r) 1))
@@ -510,7 +518,8 @@
       (unless source
         (raise (condition (make-xml-error 0) (make-who-condition who)
                  (make-message-condition start) (make-irritants-condition '()))))
-      (make-reader who source start (map-set #f "xml" xml-namespace))))
+      (let ([xml (cons xml-namespace 0)])
+        (make-reader who source start (map-set #f "xml" xml) (map-set #f xml-namespace xml)))))
 
   ;; A reader that raised is left between two states, so it refuses to go
   ;; on: it raises the same condition again.
