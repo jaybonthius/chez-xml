@@ -266,6 +266,11 @@ def known_difference(data, ours, theirs):
     utf16_no_mark = data[:2] in (b"<\x00", b"\x00<")
     if our_error and "declared encoding is not" in our_error and utf16_no_mark:
         return "Expat takes UTF-16 with no byte order mark as UTF-16"
+    utf16_mark = data[:2] in (b"\xff\xfe", b"\xfe\xff")
+    if our_error and "inside a character" in our_error and utf16_mark and len(data) % 2:
+        return "Expat ignores an odd byte at the end of UTF-16"
+    if our_error and not their_error and "inside a declaration" in our_error:
+        return "Expat stops checking after a parameter entity it skips"
     if our_error and "XML version" in our_error:
         return "Expat takes any version number"
     if their_error and not our_error:
