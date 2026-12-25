@@ -16,7 +16,7 @@
     entity make-entity entity-name entity-value entity-unparsed? entity-external? entity-in-pe?
     push-entity! pop-entity! frame-entity-depth charge!
     name? name-string name-prefix name-local read-name! read-ncname! intern-name
-    read-reference! acc-reset! acc-length acc-char! acc-slice! acc-take!
+    read-end-name! read-reference! acc-reset! acc-length acc-char! acc-slice! acc-take!
     find-entity read-att-value! read-quoted! read-comment! read-pi!)
   (import (chezscheme) (xml chars) (xml input) (xml map) (xml nodes))
 
@@ -293,11 +293,12 @@
   ;; one that does not fit pushes another out, so a document that fills a
   ;; slot with collisions costs only allocation.
   (define (intern-name r buf s e)
-    (let* ([hash (let loop ([i s] [h 0])
-                   (if (fx< i e)
-                       (loop (fx+ i 1)
-                             (fxand (fx+ (fx* h 31) (bytevector-u8-ref buf i)) #xffffff))
-                       (fxand (fxxor h (fxsra h 10)) (fx- name-slots 1))))]
+    (let* ([hash (fxand
+                   (fx+ (fx* (fx- e s) 961)
+                        (fx* (bytevector-u8-ref buf s) 31)
+                        (fx* (bytevector-u8-ref buf (fx- e 1)) 7)
+                        (bytevector-u8-ref buf (fxsra (fx+ s e) 1)))
+                   (fx- name-slots 1))]
            [names (reader-names r)]
            [chain (vector-ref names hash)])
       (or (let loop ([c chain])
@@ -310,6 +311,20 @@
               (cons name
                 (if (fx< (length chain) name-chain) chain (list-head chain (fx- name-chain 1)))))
             name))))
+
+  ;; The name of an end tag, which is nearly always expected's: that is
+  ;; checked first, and costs neither a lookup nor a comparison of strings.
+  (define (read-end-name! r expected)
+    (let* ([buf (reader-buf r)]
+           [s (reader-pos r)]
+           [bytes (name-bytes expected)]
+           [e (fx+ s (bytevector-length bytes))])
+      (if (and (fx< e (reader-end r))
+               (let ([b (bytevector-u8-ref buf e)])
+                 (or (fx= b (char->integer #\>)) (space-byte? b)))
+               (same-bytes? bytes buf s e))
+          (begin (reader-pos-set! r e) expected)
+          (read-name! r))))
 
   (define (read-name! r)
     (let* ([buf (reader-buf r)]

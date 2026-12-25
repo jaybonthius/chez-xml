@@ -345,14 +345,15 @@
   (define (read-end-tag! r)
     (let ([start (reader-pos r)])
       (reader-pos-set! r (fx+ start 2))
-      (let ([name (read-name! r)])
+      (let* ([open (open-element-name (car (reader-stack r)))]
+             [name (read-end-name! r open)])
         (skip-space! r)
         (expect! r ">")
         (when (and (pair? (reader-frames r)) (fx<= (reader-depth r) (frame-entity-depth r)))
           (at r start "an element ends in an entity it did not start in"))
-        (let ([open (name-string (open-element-name (car (reader-stack r))))])
-          (unless (string=? open (name-string name))
-            (at r start "the end tag does not match the start tag" (name-string name) open))))
+        (unless (or (eq? name open) (string=? (name-string open) (name-string name)))
+          (at r start "the end tag does not match the start tag" (name-string name)
+            (name-string open))))
       (end-element! r)))
 
   ;; Events
@@ -465,17 +466,18 @@
          (cond
            [(fx= b (char->integer #\<))
             (frame-markup! r)
-            (cond
-              [(looking-at? r "<![CDATA[")
-               (read-cdata! r)
-               (read-inside! r)]
-              [(fx> (acc-length r) 0) (values 'text (acc-take! r))]
-              [(looking-at? r "</") (read-end-tag! r)]
-              [(looking-at? r "<!--") (read-comment-event! r)]
-              [(looking-at? r "<?") (read-pi-event! r)]
-              [(fx= (byte-at r 1) (char->integer #\!))
-               (fail r "this markup is not allowed in an element")]
-              [else (read-start-tag! r)])]
+            (let* ([next (byte-at r 1)]
+                   [bang? (fx= next (char->integer #\!))])
+              (cond
+                [(and bang? (looking-at? r "<![CDATA["))
+                 (read-cdata! r)
+                 (read-inside! r)]
+                [(fx> (acc-length r) 0) (values 'text (acc-take! r))]
+                [(fx= next (char->integer #\/)) (read-end-tag! r)]
+                [(fx= next (char->integer #\?)) (read-pi-event! r)]
+                [(not bang?) (read-start-tag! r)]
+                [(looking-at? r "<!--") (read-comment-event! r)]
+                [else (fail r "this markup is not allowed in an element")]))]
            [(fx= b (char->integer #\&))
             (frame-text! r)
             (read-entity-reference! r)

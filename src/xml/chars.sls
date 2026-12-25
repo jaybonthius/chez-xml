@@ -115,6 +115,14 @@
                            (fill (fx+ i (utf8-width b)) (fx+ k 1))]))
                       out)))))))
 
+  ;; 2 for an ASCII byte that can start a name, 1 for one that can only
+  ;; continue it, 0 for any other.
+  (define ascii-names
+    (let ([table (make-bytevector 128 0)])
+      (do ([c 0 (fx+ c 1)]) ((fx= c 128) table)
+        (bytevector-u8-set! table c
+          (cond [(name-start-code? c) 2] [(name-code? c) 1] [else 0])))))
+
   ;; Where the name that starts at i ends; i when none starts there.
   (define (name-end buf i end)
     (let loop ([j i])
@@ -122,8 +130,7 @@
           (let ([b (bytevector-u8-ref buf j)])
             (cond
               [(fx< b #x80)
-               (if (or (fx<= #x61 b #x7a) (fx<= #x41 b #x5a) (fx= b #x5f) (fx= b #x3a)
-                       (and (fx> j i) (or (fx<= #x30 b #x39) (fx= b #x2d) (fx= b #x2e))))
+               (if (fx> (bytevector-u8-ref ascii-names b) (if (fx= j i) 1 0))
                    (loop (fx+ j 1))
                    j)]
               [else
