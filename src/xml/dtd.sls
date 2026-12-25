@@ -385,14 +385,17 @@
         [(and (fx> (car open) 0) (looking-at? r "]]>"))
          (expect! r "]]>")
          (loop parameters (cons (fx- (car open) 1) (cdr open)) referenced? keep? instructions)]
-        [(accept! r #\%)
-         (let ([name (name-string (read-ncname! r))])
+        [(byte? r #\%)
+         (let* ([start (reader-pos r)]
+                [name (begin
+                        (reader-pos-set! r (fx+ start 1))
+                        (name-string (read-ncname! r)))])
            (unless (byte? r #\;) (fail r "a reference lacks its ';'"))
            (reader-pos-set! r (fx+ (reader-pos r) 1))
            (let ([e (map-ref parameters name)])
              (cond
                [(and e (not (entity-external? e)))
-                (push-entity! r e)
+                (push-entity! r e start)
                 (loop parameters (cons 0 open) #t keep? instructions)]
                [else
                 (loop parameters open #t (and keep? (reader-standalone? r)) instructions)])))]

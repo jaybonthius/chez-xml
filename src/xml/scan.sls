@@ -38,10 +38,10 @@
       unparsed? external? in-pe? (mutable open?)))
 
   ;; The buffer, position and end that an entity's replacement text covers
-  ;; for, and the element depth the entity started at.
+  ;; for, where the reference started, and the element depth it was made at.
   (define-record-type frame
     (sealed #t)
-    (fields buf pos end entity depth))
+    (fields buf pos end reference entity depth))
 
   (define name-slots 1024)
   (define name-chain 4)
@@ -95,7 +95,7 @@
           (reader-pos r)
           (let outermost ([frames frames])
             (if (null? (cdr frames))
-                (frame-pos (car frames))
+                (frame-reference (car frames))
                 (outermost (cdr frames)))))))
 
   (define (fail r message . irritants)
@@ -222,15 +222,16 @@
                              (* 10 (source-consumed (reader-source r) (document-position r))))))
         (fail r "entity expansion or attribute defaults add too much text"))))
 
-  ;; Reads the replacement text of e until pop-entity!.
-  (define (push-entity! r e)
+  ;; Reads the replacement text of e, whose reference starts at reference,
+  ;; until pop-entity!.
+  (define (push-entity! r e reference)
     (when (entity-open? e)
       (fail r "an entity refers to itself" (entity-name e)))
     (let ([value (entity-value e)])
       (charge! r (fx+ (bytevector-length value) 16))
       (entity-open?-set! e #t)
       (reader-frames-set! r
-        (cons (make-frame (reader-buf r) (reader-pos r) (reader-end r) e (reader-depth r))
+        (cons (make-frame (reader-buf r) (reader-pos r) (reader-end r) reference e (reader-depth r))
           (reader-frames r)))
       (reader-buf-set! r value)
       (reader-pos-set! r 0)
@@ -458,7 +459,8 @@
                 (advance! r 1)
                 (acc-take! r)]
                [(fx= b (char->integer #\&))
-                (let ([x (read-reference! r)])
+                (let* ([start (reader-pos r)]
+                       [x (read-reference! r)])
                   (if (char? x)
                       (acc-char! r x)
                       (let ([e (find-entity r x)])
@@ -466,7 +468,7 @@
                           [(not e) (undeclared x)]
                           [(entity-external? e)
                            (fail r "an attribute value refers to an external entity" (name-string x))]
-                          [else (push-entity! r e)]))))
+                          [else (push-entity! r e start)]))))
                 (loop)]
                [(fx= b (char->integer #\<))
                 (fail r "'<' is not allowed in an attribute value")]

@@ -408,7 +408,7 @@
                 [(entity-unparsed? e) (at r start "a reference to an unparsed entity" name)]
                 [(entity-external? e)
                  (at r start "a reference to an external entity, which is never read" name)]
-                [else (push-entity! r e)]))))))
+                [else (push-entity! r e start)]))))))
 
   ;; Text and the references in it end at a '<', which is looked for once.
   (define (frame-text! r)
