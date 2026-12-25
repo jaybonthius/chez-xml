@@ -1,7 +1,7 @@
 ;; Runs the W3C XML Conformance Test Suite, given its xmlconf folder. Each
 ;; document is read from a bytevector and from a port that gives a few bytes
 ;; at a time, which must agree.
-(import (chezscheme) (xml))
+(import (chezscheme) (xml read))
 
 (define root (car (command-line-arguments)))
 

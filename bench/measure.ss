@@ -15,7 +15,7 @@
 (compile-imported-libraries #t)
 (compile-file-message #f)
 
-(import (xml))
+(import (xml read))
 
 (define (file-bytes path)
   (call-with-port (open-file-input-port path) get-bytevector-all))

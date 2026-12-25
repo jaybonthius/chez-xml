@@ -1,5 +1,5 @@
 #!chezscheme
-(library (xml)
+(library (xml read)
   (export
     make-xml-reader xml-reader? xml-next xml-read-element read-xml
     &xml xml-error? xml-error-offset

@@ -1,4 +1,4 @@
-(import (chezscheme) (test) (xml))
+(import (chezscheme) (test) (xml read))
 
 (define (bytes . parts)
   (let-values ([(port take) (open-bytevector-output-port)])

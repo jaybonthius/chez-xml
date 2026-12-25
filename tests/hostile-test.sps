@@ -1,4 +1,4 @@
-(import (chezscheme) (test) (xml))
+(import (chezscheme) (test) (xml read))
 
 (define (repeat n s)
   (call-with-string-output-port
