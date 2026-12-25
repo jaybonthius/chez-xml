@@ -168,12 +168,23 @@
                  (and (fx= (bytevector-u8-ref buf (fx+ pos i)) (char->integer (string-ref s i)))
                       (loop (fx+ i 1))))))))
 
+  ;; Whether the buffer ends part way through s. A buffer that only ends near
+  ;; a mismatch may hold less of the document than another reading of it.
+  (define (cut-short? r s)
+    (let ([buf (reader-buf r)] [pos (reader-pos r)] [end (reader-end r)])
+      (let loop ([i 0])
+        (let ([j (fx+ pos i)])
+          (cond
+            [(fx= i (string-length s)) #f]
+            [(fx= j end) #t]
+            [else (and (fx= (bytevector-u8-ref buf j) (char->integer (string-ref s i)))
+                       (loop (fx+ i 1)))])))))
+
   (define (expect! r s)
-    (if (looking-at? r s)
-        (advance! r (string-length s))
-        (begin
-          (when (fx> (fx+ (reader-pos r) (string-length s)) (reader-end r)) (truncated r))
-          (fail r "expected" s))))
+    (cond
+      [(looking-at? r s) (advance! r (string-length s))]
+      [(cut-short? r s) (truncated r)]
+      [else (fail r "expected" s)]))
 
   (define (skip-space! r)
     (let ([buf (reader-buf r)] [end (reader-end r)] [start (reader-pos r)])
