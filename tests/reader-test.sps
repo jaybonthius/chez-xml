@@ -253,6 +253,16 @@
   (check-equal? '("a" ("b" ("k" "1")) ("b" ("k" "2")) ("b" ("k" "1")))
     (root-datum (dtd "<!ATTLIST b k CDATA '1'>" "<a><b/><b k='2'/><b></b></a>"))))
 
+(test "names, namespace names and defaults, which elements share, are immutable"
+  (let* ([root (xml-document-root
+                 (read-xml (bytes (dtd "<!ATTLIST b k CDATA 'v'>" "<a xmlns='u'><b/><b/></a>"))))]
+         [b (car (xml-element-children root))]
+         [default (car (xml-tag-attributes b))])
+    (for-each
+      (lambda (s) (check-raises assertion-violation? (string-set! s 0 #\x)))
+      (list (xml-tag-name b) (xml-tag-namespace b) (xml-attribute-name default)
+        (xml-attribute-value default)))))
+
 (test "defaults declare namespaces"
   (let ([root (xml-document-root
                 (read-xml (bytes (dtd "<!ATTLIST a xmlns CDATA 'urn:d' xmlns:p CDATA #FIXED 'urn:p'>"

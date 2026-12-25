@@ -219,8 +219,7 @@
                          (set! unusable? #t)))])
          (cond
            [unusable? 'unusable]
-           [cdata? value]
-           [else (tokenize value)]))]))
+           [else (string->immutable-string (if cdata? value (tokenize value)))]))]))
 
   (define (read-attlist-declaration! r keep? dependent?)
     (expect! r "<!ATTLIST")
