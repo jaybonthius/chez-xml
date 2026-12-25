@@ -12,6 +12,7 @@
     xml-processing-instruction? xml-processing-instruction-target
     xml-processing-instruction-data
     xml-doctype? xml-doctype-name xml-doctype-public-id xml-doctype-system-id
+    xml-doctype-processing-instructions
     xml-document? xml-document-children xml-document-root)
   (import (chezscheme) (xml chars) (xml input) (xml map) (xml nodes) (xml scan) (xml dtd))
 
@@ -121,12 +122,31 @@
             (fail r "the declared encoding is not the one the document is in" declared)
             (fail r "unsupported encoding: this reader takes UTF-8 and UTF-16" declared)))))
 
+  ;; A value in the declaration holds no '<' or '>', so a quote left open ends
+  ;; at one, without taking in the document.
+  (define (read-declaration-value! r)
+    (let ([quote (peek r)])
+      (unless (or (fx= quote (char->integer #\")) (fx= quote (char->integer #\')))
+        (fail r "a quoted string is expected here"))
+      (let loop ([k 1])
+        (let ([b (byte-at r k)])
+          (cond
+            [(fx= b quote)
+             (let* ([start (fx+ (reader-pos r) 1)]
+                    [end (fx+ (reader-pos r) k)]
+                    [value (utf8-slice->string (reader-buf r) start end #f)])
+               (reader-pos-set! r (fx+ end 1))
+               value)]
+            [(or (fx= b -1) (fx= b (char->integer #\<)) (fx= b (char->integer #\>)))
+             (fail r "malformed XML declaration")]
+            [else (loop (fx+ k 1))])))))
+
   (define (read-xml-declaration! r)
     (expect! r "<?xml")
     (require-space! r)
     (expect! r "version")
     (read-equals! r)
-    (let ([version (read-quoted! r)])
+    (let ([version (read-declaration-value! r)])
       (unless (version-number? version)
         (fail r "unsupported XML version" version)))
     (let* ([spaced? (skip-space! r)]
@@ -134,7 +154,7 @@
                           (begin
                             (expect! r "encoding")
                             (read-equals! r)
-                            (read-quoted! r)))]
+                            (read-declaration-value! r)))]
            [spaced? (if encoding (skip-space! r) spaced?)])
       (cond
         [encoding
@@ -144,7 +164,7 @@
       (when (and spaced? (looking-at? r "standalone"))
         (expect! r "standalone")
         (read-equals! r)
-        (let ([value (read-quoted! r)])
+        (let ([value (read-declaration-value! r)])
           (cond
             [(string=? value "yes") (reader-standalone?-set! r #t)]
             [(string=? value "no")]
@@ -390,13 +410,16 @@
                  (at r start "a reference to an external entity, which is never read" name)]
                 [else (push-entity! r e)]))))))
 
+  ;; Text and the references in it end at a '<', which is looked for once.
+  (define (frame-text! r)
+    (when (and (can-more? r) (fx>= (reader-pos r) (reader-framed r)))
+      (let ([i (find-literal! r 0 "<")])
+        (reader-framed-set! r (or i (reader-end r))))))
+
   ;; The bytes from pos up to the next '<' or '&', which are part of a text.
   ;; Returns the text when this is all of it, else adds them to the
   ;; accumulator and returns #f.
   (define (read-run! r)
-    (when (and (can-more? r) (fx>= (reader-pos r) (reader-framed r)))
-      (let ([i (find-literal! r 0 "<")])
-        (reader-framed-set! r (or i (reader-end r)))))
     (let ([buf (reader-buf r)] [start (reader-pos r)] [end (reader-end r)])
       (let loop ([i start])
         (let ([b (if (fx< i end) (bytevector-u8-ref buf i) -1)])
@@ -454,9 +477,11 @@
                (fail r "this markup is not allowed in an element")]
               [else (read-start-tag! r)])]
            [(fx= b (char->integer #\&))
+            (frame-text! r)
             (read-entity-reference! r)
             (read-inside! r)]
            [else
+            (frame-text! r)
             (let ([text (read-run! r)])
               (if text
                   (values 'text text)

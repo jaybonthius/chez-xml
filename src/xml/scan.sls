@@ -135,7 +135,14 @@
         (more! r)
         (loop))))
 
+  ;; Reads the rest first, so that the offset does not depend on how much of
+  ;; the document had arrived.
   (define (truncated r)
+    (let loop ()
+      (when (can-more? r)
+        (reader-pos-set! r (reader-end r))
+        (more! r)
+        (loop)))
     (reader-pos-set! r (reader-end r))
     (cond
       [(pair? (reader-frames r)) (fail r "an entity's replacement text ends inside markup")]
@@ -165,7 +172,7 @@
     (if (looking-at? r s)
         (advance! r (string-length s))
         (begin
-          (when (fx>= (fx+ (reader-pos r) (string-length s)) (reader-end r)) (truncated r))
+          (when (fx> (fx+ (reader-pos r) (string-length s)) (reader-end r)) (truncated r))
           (fail r "expected" s))))
 
   (define (skip-space! r)

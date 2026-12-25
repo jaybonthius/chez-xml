@@ -360,6 +360,8 @@
            (reader-pos-set! r (fx+ (reader-pos r) 1))
            (loop depth)]))))
 
+  ;; Returns the processing instructions in the subset, which the application
+  ;; is to be given.
   (define (read-internal-subset! r external-subset?)
     (let loop ([parameters #f]
                ;; Conditional sections open in this frame, then in the frames
@@ -368,19 +370,21 @@
                [referenced? #f]
                ;; Declarations after a parameter entity that was not read are
                ;; checked but not kept.
-               [keep? #t])
+               [keep? #t]
+               [instructions '()])
       (skip-space! r)
       (cond
         [(and (fx= (reader-pos r) (reader-end r)) (pair? (reader-frames r)))
          (unless (fx= (car open) 0)
            (fail r "a conditional section does not end in its entity"))
          (pop-entity! r)
-         (loop parameters (cdr open) referenced? keep?)]
+         (loop parameters (cdr open) referenced? keep? instructions)]
         [(and (byte? r #\]) (null? (reader-frames r)))
-         (reader-pos-set! r (fx+ (reader-pos r) 1))]
+         (reader-pos-set! r (fx+ (reader-pos r) 1))
+         (reverse! instructions)]
         [(and (fx> (car open) 0) (looking-at? r "]]>"))
          (expect! r "]]>")
-         (loop parameters (cons (fx- (car open) 1) (cdr open)) referenced? keep?)]
+         (loop parameters (cons (fx- (car open) 1) (cdr open)) referenced? keep? instructions)]
         [(accept! r #\%)
          (let ([name (name-string (read-ncname! r))])
            (unless (byte? r #\;) (fail r "a reference lacks its ';'"))
@@ -389,15 +393,16 @@
              (cond
                [(and e (not (entity-external? e)))
                 (push-entity! r e)
-                (loop parameters (cons 0 open) #t keep?)]
+                (loop parameters (cons 0 open) #t keep? instructions)]
                [else
-                (loop parameters open #t (and keep? (reader-standalone? r)))])))]
+                (loop parameters open #t (and keep? (reader-standalone? r)) instructions)])))]
         [(looking-at? r "<!--")
          (read-comment! r)
-         (loop parameters open referenced? keep?)]
+         (loop parameters open referenced? keep? instructions)]
         [(looking-at? r "<?")
-         (read-pi! r)
-         (loop parameters open referenced? keep?)]
+         (let-values ([(target data) (read-pi! r)])
+           (loop parameters open referenced? keep?
+             (cons (make-xml-processing-instruction target data) instructions)))]
         [(and (pair? (reader-frames r)) (looking-at? r "<!["))
          (expect! r "<![")
          (skip-space! r)
@@ -406,26 +411,26 @@
             (expect! r "INCLUDE")
             (skip-space! r)
             (expect! r "[")
-            (loop parameters (cons (fx+ (car open) 1) (cdr open)) referenced? keep?)]
+            (loop parameters (cons (fx+ (car open) 1) (cdr open)) referenced? keep? instructions)]
            [else
             (expect! r "IGNORE")
             (skip-space! r)
             (expect! r "[")
             (skip-ignored! r)
-            (loop parameters open referenced? keep?)])]
+            (loop parameters open referenced? keep? instructions)])]
         [(looking-at? r "<!ELEMENT")
          (read-element-declaration! r)
-         (loop parameters open referenced? keep?)]
+         (loop parameters open referenced? keep? instructions)]
         [(looking-at? r "<!ATTLIST")
          (read-attlist-declaration! r keep?
            (and (or external-subset? referenced?) (not (reader-standalone? r))))
-         (loop parameters open referenced? keep?)]
+         (loop parameters open referenced? keep? instructions)]
         [(looking-at? r "<!ENTITY")
          (let ([parameters (read-entity-declaration! r keep? parameters)])
-           (loop parameters open referenced? keep?))]
+           (loop parameters open referenced? keep? instructions))]
         [(looking-at? r "<!NOTATION")
          (read-notation-declaration! r)
-         (loop parameters open referenced? keep?)]
+         (loop parameters open referenced? keep? instructions)]
         [else
          (peek r)
          (fail r "expected a declaration")])))
@@ -442,8 +447,12 @@
                             (skip-space! r)
                             (values public system))
                           (values #f #f)))])
-        (when (accept! r #\[)
-          (read-internal-subset! r (and system #t))
-          (skip-space! r))
-        (expect! r ">")
-        (make-xml-doctype name public system)))))
+        (let ([instructions
+               (cond
+                 [(accept! r #\[)
+                  (let ([instructions (read-internal-subset! r (and system #t))])
+                    (skip-space! r)
+                    instructions)]
+                 [else '()])])
+          (expect! r ">")
+          (make-xml-doctype name public system instructions))))))

@@ -11,6 +11,7 @@
     make-xml-processing-instruction xml-processing-instruction?
     xml-processing-instruction-target xml-processing-instruction-data
     make-xml-doctype xml-doctype? xml-doctype-name xml-doctype-public-id xml-doctype-system-id
+    xml-doctype-processing-instructions
     make-xml-document xml-document? xml-document-children xml-document-root
     xml-attribute-ref)
   (import (chezscheme))
@@ -40,7 +41,7 @@
 
   (define-record-type xml-doctype
     (sealed #t)
-    (fields name public-id system-id))
+    (fields name public-id system-id processing-instructions))
 
   (define-record-type xml-document
     (sealed #t)
