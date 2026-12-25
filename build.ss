@@ -99,8 +99,8 @@
 (build-each maybe-compile-library
   (apply append (map (lambda (root) (find-files root "sls")) library-roots)))
 
-;; The conformance runner needs a JSON reader and the test suites, so make
-;; conformance compiles it.
+;; The conformance runner needs the test suite, which only make conformance
+;; fetches.
 (define (test-program? f)
   (let ([suffix "-test.sps"])
     (and (> (string-length f) (string-length suffix))

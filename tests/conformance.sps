@@ -1,6 +1,3 @@
-;; Runs the W3C XML Conformance Test Suite, given its xmlconf folder. Each
-;; document is read from a bytevector and from a port that gives a few bytes
-;; at a time, which must agree.
 (import (chezscheme) (xml read))
 
 (define root (car (command-line-arguments)))
@@ -28,9 +25,6 @@
     ("eduni/namespaces/errata-1e/errata1e.xml" "eduni/namespaces/errata-1e/")
     ("eduni/misc/ht-bh.xml" "eduni/misc/")))
 
-;; The tests this reader does not pass, each for a reason that follows from
-;; what it is: it reads nothing outside the document, takes UTF-8 and UTF-16
-;; only, and always applies namespaces.
 (define skips
   (apply append
     (map (lambda (group) (map (lambda (id) (cons id (car group))) (cdr group)))

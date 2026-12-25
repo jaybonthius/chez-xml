@@ -1,8 +1,8 @@
 #!chezscheme
 (library (xml scan)
   (export
-    make-reader reader? reader-source reader-who reader-who-set! reader-buf reader-pos reader-pos-set!
-    reader-end reader-end-set! reader-framed reader-framed-set! reader-frames
+    make-reader reader? reader-source reader-who-set! reader-buf reader-pos reader-pos-set!
+    reader-end reader-framed reader-framed-set! reader-frames
     reader-attlists reader-attlists-set!
     reader-env reader-env-set! reader-namespaces reader-namespaces-set! reader-namespace-count
     reader-namespace-count-set! reader-stack reader-stack-set! reader-depth reader-depth-set!
@@ -14,9 +14,9 @@
     reader-unread?-set! declaration-unread? undeclared-message
     fail at more! can-more? ensure! peek looking-at? expect! skip-space! require-space!
     find-literal!
-    entity make-entity entity-name entity-value entity-unparsed? entity-external? entity-in-pe?
+    entity make-entity entity-unparsed? entity-external?
     push-entity! pop-entity! frame-entity-depth charge!
-    name? name-string name-prefix name-local read-name! read-ncname! intern-name
+    name-string name-prefix name-local read-name! read-ncname!
     read-end-name! read-reference! acc-reset! acc-length acc-char! acc-slice! acc-take!
     find-entity read-att-value! read-quoted! read-comment! read-pi!)
   (import (chezscheme) (xml chars) (xml input) (xml map) (xml nodes))
@@ -439,7 +439,6 @@
     (let ([e (map-ref (reader-entities r) (name-string name))])
       (and e (not (and (reader-standalone? r) (entity-in-pe? e))) e)))
 
-  ;; Normalizes as XML 1.0 section 3.3.3 says for type CDATA.
   (define (read-att-value! r undeclared)
     (let ([quote (peek r)])
       (unless (or (fx= quote (char->integer #\")) (fx= quote (char->integer #\')))

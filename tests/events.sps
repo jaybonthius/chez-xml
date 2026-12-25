@@ -1,5 +1,3 @@
-;; Writes what the reader gives for each case file named in the list file, in
-;; the form tests/differential.py compares with Expat's.
 (import (chezscheme) (xml read))
 
 (define (field port s)

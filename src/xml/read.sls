@@ -226,7 +226,6 @@
              (let ([value (read-att-value! r undeclared)])
                (loop (cons (cons name value) attributes))))]))))
 
-  ;; The constraints of Namespaces in XML 1.0 section 3 on a declaration.
   (define (declaration r prefix value)
     (cond
       [(equal? prefix "xmlns") (fail r "the prefix xmlns cannot be declared")]

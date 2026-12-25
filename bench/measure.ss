@@ -41,7 +41,6 @@
             n
             (loop (+ n 1)))))))
 
-;; Prints the median of the timed runs in ms and of the bytes allocated.
 (define (time-runs thunk)
   (collect (collect-maximum-generation))
   (do ([k 0 (+ k 1)]) ((= k 3)) (thunk))

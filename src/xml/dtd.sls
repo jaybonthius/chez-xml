@@ -3,7 +3,7 @@
 ;; and never fetches anything must read it: the whole internal subset is
 ;; checked, and its entity and attribute-list declarations are kept.
 (library (xml dtd)
-  (export read-doctype! apply-declarations read-qname!)
+  (export read-doctype! apply-declarations)
   (import (chezscheme) (xml chars) (xml map) (xml nodes) (xml scan))
 
   (define-record-type attribute-definition
