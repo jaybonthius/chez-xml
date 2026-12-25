@@ -377,6 +377,28 @@
   (check (refused? "<!DOCTYPE a SYSTEM 'a.dtd'><a>&nbsp;</a>"))
   (check (refused? "<!DOCTYPE a SYSTEM 'a.dtd'><a k='&nbsp;'/>")))
 
+(test "the message tells an unread declaration from a missing one"
+  (define (message text)
+    (let ([r (refusal text)])
+      (if (pair? r) (cadr r) r)))
+  (define unread "a reference to an entity whose declaration was not read")
+  (define undeclared "a reference to an entity that is not declared in the DTD")
+  (define after-unread "<!ENTITY % p SYSTEM 'p'>%p;<!ENTITY f 'late'>")
+  (check-equal? unread (message (dtd after-unread "<a>&f;</a>")))
+  (check-equal? unread (message (dtd after-unread "<a k='&f;'/>")))
+  (check-equal? unread (message (dtd "%nowhere;<!ENTITY f 'late'>" "<a>&f;</a>")))
+  (check-equal? unread (message "<!DOCTYPE a PUBLIC 'x' 'a.dtd'><a>&nbsp;</a>"))
+  (check-equal? unread (message "<!DOCTYPE a SYSTEM 'a.dtd'><a k='&nbsp;'/>"))
+  (check-equal? undeclared (message "<a>&nbsp;</a>"))
+  (check-equal? undeclared (message (dtd "<!ENTITY % p ''>%p;" "<a>&nbsp;</a>")))
+  ;; A standalone document may not leave a declaration outside.
+  (check-equal? undeclared
+    (message "<?xml version='1.0' standalone='yes'?><!DOCTYPE a SYSTEM 'a.dtd'><a>&nbsp;</a>"))
+  (check-equal? "a default value refers to an entity whose declaration was not read"
+    (message "<!DOCTYPE a SYSTEM 'a.dtd' [<!ATTLIST a k CDATA '&e;'>]><a/>"))
+  (check-equal? "a default value refers to an entity that is not declared before it"
+    (message (dtd "<!ENTITY % p ''>%p;<!ATTLIST a k CDATA '&e;'><!ENTITY e 'x'>" "<a/>"))))
+
 (test "parameter entities of the internal subset are read"
   (check-equal? '("a" "x")
     (root-datum (dtd "<!ENTITY % p \"<!ENTITY e 'x'>\"> %p;" "<a>&e;</a>")))

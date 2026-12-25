@@ -207,7 +207,7 @@
 
   (define (read-attributes! r)
     (define (undeclared name)
-      (fail r "a reference to an entity that is not declared in the DTD" (name-string name)))
+      (fail r (undeclared-message r) (name-string name)))
     (let loop ([attributes '()])
       (let* ([spaced? (skip-space! r)]
              [b (peek r)])
@@ -405,7 +405,7 @@
             (let ([e (find-entity r x)]
                   [name (name-string x)])
               (cond
-                [(not e) (at r start "a reference to an entity that is not declared in the DTD" name)]
+                [(not e) (at r start (undeclared-message r) name)]
                 [(entity-unparsed? e) (at r start "a reference to an unparsed entity" name)]
                 [(entity-external? e)
                  (at r start "a reference to an external entity, which is never read" name)]

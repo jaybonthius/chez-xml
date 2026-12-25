@@ -11,6 +11,7 @@
     reader-elements reader-elements-set!
     reader-busy? reader-busy?-set! reader-failure reader-last reader-last-set!
     reader-entities reader-entities-set! reader-standalone? reader-standalone?-set!
+    reader-unread?-set! declaration-unread? undeclared-message
     fail at more! can-more? ensure! peek looking-at? expect! skip-space! require-space!
     find-literal!
     entity make-entity entity-name entity-value entity-unparsed? entity-external? entity-in-pe?
@@ -64,6 +65,9 @@
       (mutable entities)
       (mutable attlists)
       (mutable standalone?)
+      ;; An external subset or parameter entity was passed over, which may
+      ;; have declared what looks undeclared.
+      (mutable unread?)
       ;; In the document, so that an error inside an entity has a place.
       (mutable referenced-at)
       (mutable env)
@@ -83,7 +87,7 @@
       (lambda (new)
         (lambda (who source start env namespaces)
           (new source who (source-buffer source) start (source-end source) 0 '()
-            (make-vector name-slots '()) (make-string 256) 0 0 #f #f #f 0
+            (make-vector name-slots '()) (make-string 256) 0 0 #f #f #f #f 0
             env namespaces 1 '() 0 'start #f #f #f 0 #f #f #f)))))
 
   (define (document-position r)
@@ -419,6 +423,15 @@
     (let ([s (substring (reader-acc r) 0 (reader-acc-length r))])
       (reader-acc-length-set! r 0)
       s))
+
+  ;; A standalone document declares everything it uses itself.
+  (define (declaration-unread? r)
+    (and (reader-unread? r) (not (reader-standalone? r))))
+
+  (define (undeclared-message r)
+    (if (declaration-unread? r)
+        "a reference to an entity whose declaration was not read"
+        "a reference to an entity that is not declared in the DTD"))
 
   ;; A standalone document may not rely on a declaration from a parameter
   ;; entity.

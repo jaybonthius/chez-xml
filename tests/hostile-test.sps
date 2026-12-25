@@ -222,17 +222,22 @@
     (read-xml input)
     'accepted))
 
-(test "every prefix of a document is refused at an offset within it"
+(test "every prefix of a document but two is refused at an offset within it"
+  (define size (bytevector-length sample))
+  (define accepted
+    (let loop ([n 0] [accepted '()])
+      (if (= n size)
+          (reverse accepted)
+          (let ([prefix (make-bytevector n)])
+            (bytevector-copy! sample 0 prefix 0 n)
+            (let ([whole (outcome prefix)])
+              (check (or (eq? whole 'accepted) (<= 0 whole n)))
+              (check-equal? whole (outcome (trickle-port prefix 3)))
+              (loop (+ n 1) (if (eq? whole 'accepted) (cons n accepted) accepted)))))))
   (check-equal? 'accepted (outcome sample))
-  (do ([n 0 (+ n 1)])
-      ((= n (bytevector-length sample)))
-    (let ([prefix (make-bytevector n)])
-      (bytevector-copy! sample 0 prefix 0 n)
-      (let ([whole (outcome prefix)])
-        ;; The end of the last processing instruction is the one place the
-        ;; document can stop early and still be whole.
-        (check (or (eq? whole 'accepted) (<= 0 whole n)))
-        (check-equal? whole (outcome (trickle-port prefix 3)))))))
+  ;; Before and after the line feed that precedes the last processing
+  ;; instruction, the document is whole.
+  (check-equal? (list (- size 8) (- size 7)) accepted))
 
 ;; Any bytes give a document or the one condition, the same from a port.
 (define (simplify x)

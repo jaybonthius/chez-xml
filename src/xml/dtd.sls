@@ -9,8 +9,8 @@
   (define-record-type attribute-definition
     (sealed #t)
     (fields name cdata?
-      ;; A string, #f for none, or unusable when it needs an entity that was
-      ;; not read.
+      ;; A string, #f for none, or, when it needs an entity with no
+      ;; declaration, unread or undeclared.
       default
       ;; The number of the last element that specified the attribute.
       (mutable seen)))
@@ -74,7 +74,10 @@
                    (let ([name (attribute-definition-name (car defaults))]
                          [value (attribute-definition-default (car defaults))])
                      (unless (string? value)
-                       (fail r "a default value refers to an entity that was not read"
+                       (fail r
+                         (if (eq? value 'unread)
+                             "a default value refers to an entity whose declaration was not read"
+                             "a default value refers to an entity that is not declared before it")
                          (name-string name)))
                      (charge! r (fx+ (string-length value) (string-length (name-string name)) 16))
                      (loop (cdr defaults) (cons (cons name value) added)))])))))))
@@ -210,15 +213,16 @@
        (when (looking-at? r "#FIXED")
          (expect! r "#FIXED")
          (require-space! r))
-       (let* ([unusable? #f]
+       (let* ([unusable #f]
               [value (read-att-value! r
                        (lambda (name)
                          (unless dependent?
                            (fail r "a reference to an entity that is not declared"
                              (name-string name)))
-                         (set! unusable? #t)))])
+                         (set! unusable
+                           (if (declaration-unread? r) 'unread 'undeclared))))])
          (cond
-           [unusable? 'unusable]
+           [unusable unusable]
            [else (string->immutable-string (if cdata? value (tokenize value)))]))]))
 
   (define (read-attlist-declaration! r keep? dependent?)
@@ -389,6 +393,7 @@
                 (push-entity! r e start)
                 (loop parameters (cons 0 open) #t keep? instructions)]
                [else
+                (reader-unread?-set! r #t)
                 (loop parameters open #t (and keep? (reader-standalone? r)) instructions)])))]
         [(looking-at? r "<!--")
          (read-comment! r)
@@ -440,6 +445,8 @@
                             (skip-space! r)
                             (values public system))
                           (values #f #f)))])
+        (when system
+          (reader-unread?-set! r #t))
         (let ([instructions
                (cond
                  [(accept! r #\[)
